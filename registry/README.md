@@ -11,6 +11,8 @@ Demo registry. Production moves this to a signed remote + sqlite cache
   Python and Xorg package names, and owners of commands, shared libraries,
   and pkg-config files. For an unmapped Debian library such as `libfoo2`,
   xpm also checks for the owner of `/usr/lib/libfoo.so.2`.
+  A mapping such as `"libssl3" = "so:libssl.so.3"` selects the owner of that ABI.
+  xpm checks installed files and versioned SONAMEs in the sync database first.
   A repository file lookup requires a unique package owner and a local
   file database (`sudo pacman -Fy`).
   Add local overrides to the matching distribution section of `/etc/xpm/dep-map.toml`.

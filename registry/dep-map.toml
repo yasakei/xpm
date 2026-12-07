@@ -2,10 +2,15 @@
 # Managed by `crates/xpm-db`. `xpm -S deb:X` / `fedora:X` consult this first,
 # Unmapped package names and installed library owners are checked with pacman.
 
-version = 4
+version = 5
 
 [debian]
-"libssl3" = "openssl"
+"libssl3" = "so:libssl.so.3"
+"libssl3t64" = "so:libssl.so.3"
+"libgssapi-krb5-2" = "so:libgssapi_krb5.so.2"
+"libpam0g" = "so:libpam.so.0"
+"libxslt1.1" = "so:libxslt.so.1"
+"libxml2" = "so:libxml2.so.2"
 "libssl1.1" = "openssl-1.1"
 "libcurl4" = "curl"
 "libcurl3-gnutls" = "curl"

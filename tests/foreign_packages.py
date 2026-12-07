@@ -4,6 +4,7 @@ import http.server
 import io
 import json
 import os
+import struct
 import subprocess
 import sys
 import tarfile
@@ -65,6 +66,15 @@ def check(xpm, tmp):
     original = pacman.read_text()
     pacman.write_text(original.replace("exec /usr/bin/pacman", 'if [ "$1" = -Qqo ] && [ "$3" = /usr/lib/libxpmfixture.so.2 ]; then echo xpm-fixture-lib; exit 0; fi\nexec /usr/bin/pacman'))
     assert "libxpmfixture2t64 → xpm-fixture-lib" in run("xconvert", "client.deb", "--dry-run", "--review-scripts")
+    # A repository SONAME provide resolves the exact ABI without a pacman file database.
+    installed_stub = pacman.read_text()
+    cap = f"libxpmfixture.so=2-{8 * struct.calcsize('P')}"
+    for advertised, success in [(cap, True), (cap.replace("=2-", "=3-"), False)]:
+        pacman.write_text(original.replace("exec /usr/bin/pacman",
+            f'if [ "$1" = -Sddp ] && [ "$6" = "{cap}" ]; then echo "compat-lib {advertised}"; exit 0; fi\nexec /usr/bin/pacman'))
+        result = run("-S", "./client.deb", "--with-module", "--dry-run", "--review-scripts", success=success)
+        assert ("libxpmfixture2t64 → compat-lib" in result) == success
+    pacman.write_text(installed_stub)
     ownership_stub = pacman.read_text()
     for arch_version, warn in [("2.0-1", True), ("1.0-8", False), ("0.9-1", False)]:
         pacman.write_text(ownership_stub.replace("exec /usr/bin/pacman",

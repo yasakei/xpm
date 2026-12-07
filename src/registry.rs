@@ -105,7 +105,7 @@ impl Registry {
                     None => (dep.as_str(), "|"),
                 };
                 let mapped = if let Some(name) = table.get(dep) {
-                    available(name).then(|| name.clone())
+                    mapped_provider(name, &mut available)
                 } else {
                     choices.split(separator).find_map(|choice| {
                         let base = dependency_name(os, choice);
@@ -113,7 +113,7 @@ impl Registry {
                             .entry(base.to_owned())
                             .or_insert_with(|| {
                                 if let Some(name) = table.get(base) {
-                                    available(name).then(|| name.clone())
+                                    mapped_provider(name, &mut available)
                                 } else {
                                     arch_provider(os, base, &mut available)
                                 }
@@ -170,6 +170,16 @@ fn dependency_name<'a>(os: &str, choice: &'a str) -> &'a str {
     name.strip_suffix(":any")
         .or_else(|| name.strip_suffix(":native"))
         .unwrap_or(name)
+}
+
+fn mapped_provider(name: &str, available: &mut impl FnMut(&str) -> bool) -> Option<String> {
+    if let Some(soname) = name.strip_prefix("so:") {
+        if !crate::convert::valid_name(soname) || !soname.contains(".so.") {
+            return None;
+        }
+        return crate::pacman_cmd::file_owner(&PathBuf::from("/usr/lib").join(soname));
+    }
+    available(name).then(|| name.to_owned())
 }
 
 fn arch_provider(os: &str, dep: &str, available: &mut impl FnMut(&str) -> bool) -> Option<String> {

@@ -78,7 +78,7 @@ struct Cli {
     #[arg(long, global = true)] review_scripts: bool,
 
     /// Use private compatibility libraries for unresolved foreign dependencies
-    #[arg(long, global = true)] with_modules: bool,
+    #[arg(long, visible_alias = "with-module", global = true)] with_modules: bool,
 
     /// Supply a Debian shared-library package as a private module (repeatable)
     #[arg(long, global = true, value_name = "FILE")] module_deb: Vec<PathBuf>,

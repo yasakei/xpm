@@ -69,6 +69,26 @@ pub fn dependency_available(name: &str) -> bool {
             .any(|field| field.split('=').next() == Some(name))
 }
 
+// The sync database can advertise a SONAME before pacman -Fy has fetched file lists.
+fn soname_provider(filename: &str) -> Option<String> {
+    let (lib, major) = filename.rsplit_once(".so.")?;
+    if major.is_empty() || !major.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let capability = format!("{lib}.so={major}-{}", usize::BITS);
+    let query = Command::new("pacman")
+        .args(["-Sddp", "--noconfirm", "--print-format", "%n %P", "--", &capability])
+        .output().ok()?;
+    if !query.status.success() {
+        return None;
+    }
+    std::str::from_utf8(&query.stdout).ok()?.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let name = fields.next()?;
+        (crate::convert::valid_name(name) && fields.any(|p| p == capability)).then(|| name.to_owned())
+    })
+}
+
 pub fn file_owner(path: &std::path::Path) -> Option<String> {
     let out = Command::new("pacman")
         .args(["-Qqo", "--"])
@@ -91,6 +111,11 @@ pub fn file_owner(path: &std::path::Path) -> Option<String> {
         if let Ok(rest) = relative.strip_prefix(alias) {
             relative = std::path::Path::new(directory).join(rest);
             break;
+        }
+    }
+    if relative.parent() == Some(std::path::Path::new("usr/lib")) {
+        if let Some(provider) = relative.file_name().and_then(|s| s.to_str()).and_then(soname_provider) {
+            return Some(provider);
         }
     }
     let out = Command::new("pacman")

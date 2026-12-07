@@ -14,6 +14,10 @@ Demo registry. Production moves this to a signed remote + sqlite cache
   A repository file lookup requires a unique package owner and a local
   file database (`sudo pacman -Fy`).
   Add local overrides to the matching distribution section of `/etc/xpm/dep-map.toml`.
+- `modules.toml` describes private Debian runtime libraries. Each entry pins
+  the Debian version, architecture, source checksum, and library filenames.
+  Additional entries can go in `~/.config/xpm/modules.toml` using the same
+  format. Sources accept HTTPS URLs and absolute paths to local DEBs.
 - `index.json` — foreign pool seed: `{os, release, name, version, arch,
   pool, sha256, depends}`. `lookup_foreign(os, release, name)` prefers exact
   release, then any release. Extend by appending entries (keep `version`

@@ -31,9 +31,13 @@ pub fn pacman(args: &[String], dry: bool) -> Result<()> {
 }
 
 pub fn install_file(file: &std::path::Path, noconfirm: bool, dry: bool) -> Result<()> {
+    install_files(&[file.to_owned()], noconfirm, dry)
+}
+
+pub fn install_files(files: &[std::path::PathBuf], noconfirm: bool, dry: bool) -> Result<()> {
     let mut args = vec!["-U".to_owned()];
     if noconfirm { args.push("--noconfirm".into()); }
-    args.push(file.display().to_string());
+    args.extend(files.iter().map(|file| file.display().to_string()));
     pacman(&args, dry)
 }
 

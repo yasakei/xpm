@@ -1,0 +1,9 @@
+# Library-only Debian packages that xpm can install privately.
+[[module]]
+name = "libicu72"
+version = "72.1-3+deb12u1"
+arch = "x86_64"
+source = "https://deb.debian.org/debian/pool/main/i/icu/libicu72_72.1-3+deb12u1_amd64.deb"
+sha256 = "f7f6f99c6d7b025914df2447fc93e11d22c44c0c8bdd8b6f36691c9e7ddcef88"
+library_dir = "usr/lib/x86_64-linux-gnu"
+libraries = ["libicudata.so.72", "libicuuc.so.72", "libicui18n.so.72", "libicuio.so.72", "libicutu.so.72", "libicutest.so.72"]

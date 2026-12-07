@@ -65,6 +65,13 @@ def check(xpm, tmp):
     original = pacman.read_text()
     pacman.write_text(original.replace("exec /usr/bin/pacman", 'if [ "$1" = -Qqo ] && [ "$3" = /usr/lib/libxpmfixture.so.2 ]; then echo xpm-fixture-lib; exit 0; fi\nexec /usr/bin/pacman'))
     assert "libxpmfixture2t64 → xpm-fixture-lib" in run("xconvert", "client.deb", "--dry-run", "--review-scripts")
+    ownership_stub = pacman.read_text()
+    for arch_version, warn in [("2.0-1", True), ("1.0-8", False), ("0.9-1", False)]:
+        pacman.write_text(ownership_stub.replace("exec /usr/bin/pacman",
+            f'if [ "$1" = -Q ] && [ "$3" = client ]; then echo "client {arch_version}"; exit 0; fi\nexec /usr/bin/pacman'))
+        output = run("-S", "./client.deb", "--dry-run")
+        assert ("older than" in output) == warn, output
+        assert "Would build" in output
     pacman.write_text(original)
 
     apk = tmp / "sample.apk"

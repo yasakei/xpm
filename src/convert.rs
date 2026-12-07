@@ -214,27 +214,13 @@ impl Package {
         format!("{epoch}{}-1", self.version)
     }
 
-    pub fn filename(&self) -> String {
-        format!(
-            "xpm-foreign-{}-{}-1-{}.pkg.tar.zst",
-            self.name, self.version, self.arch
-        )
+    pub fn filename(&self, name: &str) -> String {
+        format!("{name}-{}-1-{}.pkg.tar.zst", self.version, self.arch)
     }
 
-    pub fn assemble(
-        &self,
-        file: &Path,
-        out: &Path,
-        deps: &BTreeSet<String>,
-        approve: impl FnOnce(&[String]) -> bool,
-    ) -> Result<Option<PathBuf>> {
-        fs::create_dir_all(out)?;
-        let out = out.canonicalize()?;
-        let tmp = tempfile::Builder::new().prefix(".xpm-").tempdir_in(&out)?;
-        let stage = tmp.path().join("root");
-        fs::create_dir(&stage)?;
+    pub fn extract(&self, file: &Path, scratch: &Path, stage: &Path) -> Result<()> {
         let archive = if let Some(data) = &self.data_member {
-            let path = tmp.path().join("data.tar");
+            let path = scratch.join("data.tar");
             member(file, data, Some(&File::create(&path)?))?;
             path
         } else {
@@ -248,7 +234,7 @@ impl Package {
             cmd.args(["--no-same-owner", "--no-acls", "--no-xattrs", "-xf"])
                 .arg(archive)
                 .arg("-C")
-                .arg(&stage),
+                .arg(stage),
             "extract package payload",
         )?;
         for (from, to) in [
@@ -280,6 +266,25 @@ impl Package {
                 merge(&src, &stage.join(to)).with_context(|| format!("merge {from} into {to}"))?;
             }
         }
+        Ok(())
+    }
+
+    pub fn assemble(
+        &self,
+        file: &Path,
+        out: &Path,
+        deps: &BTreeSet<String>,
+        name: &str,
+        prepare: impl FnOnce(&Path) -> Result<()>,
+        approve: impl FnOnce(&[String]) -> bool,
+    ) -> Result<Option<PathBuf>> {
+        fs::create_dir_all(out)?;
+        let out = out.canonicalize()?;
+        let tmp = tempfile::Builder::new().prefix(".xpm-").tempdir_in(&out)?;
+        let stage = tmp.path().join("root");
+        fs::create_dir(&stage)?;
+        self.extract(file, tmp.path(), &stage)?;
+        prepare(&stage)?;
         let mut roots = Vec::new();
         for entry in fs::read_dir(&stage)? {
             let entry = entry?;
@@ -303,7 +308,7 @@ impl Package {
         let date = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_secs();
-        let mut info = format!("pkgname = xpm-foreign-{}\npkgver = {}\npkgdesc = Converted {} package {}\narch = {}\nsize = {size}\nbuilddate = {date}\npackager = xpm\n",self.name,self.arch_version(),self.os,self.name,self.arch);
+        let mut info = format!("pkgname = {name}\npkgver = {}\npkgdesc = Converted {} package {}\narch = {}\nsize = {size}\nbuilddate = {date}\npackager = xpm\n",self.arch_version(),self.os,self.name,self.arch);
         for dep in deps {
             info.push_str(&format!("depend = {dep}\n"));
         }
@@ -315,7 +320,7 @@ impl Package {
         if !approve(&files) {
             return Ok(None);
         }
-        let dest = out.join(self.filename());
+        let dest = out.join(self.filename(name));
         let archive = tmp.path().join("package");
         let pack = |options: &[&str], output: &Path, metadata: &[&str]| -> Result<()> {
             let mut cmd = Command::new("bsdtar");

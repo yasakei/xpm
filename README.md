@@ -76,7 +76,17 @@ xpm xconvert ./editor.deb -o ./out --review-scripts
 
 xpm checks the dependency map, installed packages, and configured pacman repositories. For example, it resolves Fedora’s `python3-gobject` to `python-gobject` and `xorg-x11-server-Xvfb` to `xorg-server-xvfb`. For command and library paths, it checks installed owners and the local pacman file database. Run `sudo pacman -Fy` to refresh that database.
 
-If dependencies are still unresolved, xpm lists them before building and keeps the download for retry. You can supply known equivalents in `/etc/xpm/dep-map.toml`. See the [registry guide](registry/README.md).
+xpm warns when it finds a newer numeric release of the same application installed or in your Arch repositories. An older release can still build. If dependencies are unresolved, xpm lists them before building, points out older shared libraries it can identify, and keeps the download for retry. You can supply known equivalents in `/etc/xpm/dep-map.toml`. See the [registry guide](registry/README.md).
+
+**Private Debian libraries.** When an app needs an older shared library, xpm can convert the library’s own Debian package into a private Arch package. For example, xpm includes a checksum-pinned source for Debian’s x86_64 `libicu72`. Use `--with-modules` to accept a known module, or supply library packages yourself. Repeat `--module-deb` if one library depends on another.
+
+```sh
+xpm -S ./app.deb --with-modules
+xpm -S ./app.deb --module-deb ./libexample1.deb
+xpm -R xpm-foreign-app
+```
+
+Linking uses `patchelf` and `readelf` (Arch packages `patchelf` and `binutils`). xpm links matching ELF dependencies to libraries under `/usr/lib/xpm/modules/`. Pacman tracks each module, so another app can reuse it and `xpm -R` removes it with its last dependent. This supports library-only DEBs. Packages that require Debian services, maintainer scripts, or libraries loaded by application-specific paths can still require a Debian environment.
 
 ## Everyday commands
 

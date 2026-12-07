@@ -1,5 +1,7 @@
 mod aur;
+mod compat;
 mod convert;
+mod modules;
 mod pacman_cmd;
 mod registry;
 mod release;
@@ -74,6 +76,12 @@ struct Cli {
     #[arg(long)] chroot: bool,
     /// Show foreign dependency mappings and payload paths
     #[arg(long, global = true)] review_scripts: bool,
+
+    /// Use private compatibility libraries for unresolved foreign dependencies
+    #[arg(long, global = true)] with_modules: bool,
+
+    /// Supply a Debian shared-library package as a private module (repeatable)
+    #[arg(long, global = true, value_name = "FILE")] module_deb: Vec<PathBuf>,
 
     /// Remove dependencies no longer required
     #[arg(long)] recursive: bool,
@@ -359,6 +367,7 @@ fn run() -> Result<()> {
                 args.push(flag.into());
             }
         }
+        let mut targets = Vec::new();
         for r in &cli.remove {
             let bare = match spec::parse(r) {
                 Ok(Spec::Official { name, .. }) | Ok(Spec::Aur { name, .. }) => name,
@@ -374,8 +383,17 @@ fn run() -> Result<()> {
             if bare != *r {
                 ui::hint(&format!("`{r}` -> removing `{bare}`"));
             }
-            args.push(bare);
+            targets.push(bare);
         }
+        let expanded = cli.cascade || cli.recursive;
+        let planned = if expanded { modules::removal_plan(&args, &targets) } else { targets.clone() };
+        let unused_modules = modules::removable(&planned);
+        args.extend(targets);
+        if expanded && !cli.dry_run {
+            pacman_cmd::pacman(&args, false)?;
+            return modules::prune(&unused_modules);
+        }
+        args.extend(unused_modules);
         return pacman_cmd::pacman(&args, cli.dry_run);
     }
     if !cli.install.is_empty() || cli.aur || cli.debian.is_some() || cli.fedora.is_some() || cli.source.is_some() {
@@ -849,9 +867,9 @@ fn install_foreign_url(url: &str, raw: &str, reg: &Registry, cli: &Cli) -> Resul
     with_cached_download(url, "foreign", cli, |dest| xconvert(dest, None, raw, Some(url), reg, cli))
 }
 
-fn with_cached_download(
-    url: &str, category: &str, cli: &Cli, use_file: impl FnOnce(&std::path::Path) -> Result<()>,
-) -> Result<()> {
+fn with_cached_download<T>(
+    url: &str, category: &str, cli: &Cli, use_file: impl FnOnce(&std::path::Path) -> Result<T>,
+) -> Result<T> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hash = DefaultHasher::new();
     url.hash(&mut hash);
@@ -1106,27 +1124,90 @@ fn xconvert(
             format!("inspect {}", file.display())
         }
     })?;
-    let mapped = reg.translate_all(package.os, &package.deps);
+    anyhow::ensure!(
+        cli.module_deb.is_empty() || package.os == "debian",
+        "--module-deb can link private libraries to Debian packages"
+    );
     ui::info(&format!(
         "{} {}  [{} → Arch · {}]",
         package.name, package.upstream_version, package.os, package.arch
     ));
+    compat::warn_older_package(&package);
+    let mapped = reg.translate_all(package.os, &package.deps);
     let mut deps = std::collections::BTreeSet::new();
     let mut unresolved = Vec::new();
+    let catalog = if package.os == "debian"
+        && (!cli.module_deb.is_empty() || mapped.iter().any(|(_, _, known)| !known))
+    {
+        modules::catalog(&cli.module_deb)?
+    } else {
+        Vec::new()
+    };
+    let mut candidates = std::collections::BTreeMap::new();
     for (original, arch, known) in &mapped {
         if cli.review_scripts {
             println!("    {original} → {arch}");
         }
-        if !known {
+        if let Some(module) = modules::select(&catalog, original, &package.arch, *known) {
+            candidates.insert(module.id(), module);
+        } else if *known {
+            deps.insert(arch.clone());
+        } else {
             unresolved.push(original.as_str());
         }
-        deps.insert(arch.clone());
+    }
+    let private: Vec<_> = candidates.values().copied().collect();
+    let module_names = private
+        .iter()
+        .map(|m| m.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if !private.is_empty() {
+        ui::info(&format!(
+            "Private compatibility modules available: {module_names}"
+        ));
+    }
+    let older_libraries: std::collections::BTreeSet<_> = mapped
+        .iter()
+        .filter(|(_, _, known)| !known && package.arch == std::env::consts::ARCH)
+        .filter_map(|(dep, _, _)| {
+            compat::newer_library(package.os, dep, std::path::Path::new("/usr/lib"))
+        })
+        .collect();
+    for detail in &older_libraries {
+        ui::warn(detail);
     }
     if !unresolved.is_empty() {
-        anyhow::bail!("Cannot resolve {} for {}. Add the Arch equivalents to [{}] in /etc/xpm/dep-map.toml and retry", unresolved.join(", "), package.name, package.os);
+        let hint = if package.os == "debian" {
+            "Supply missing shared-library DEBs with --module-deb FILE. Other dependencies need compatible Arch packages or a Debian environment".to_owned()
+        } else if older_libraries.is_empty() {
+            format!("For dependencies with a compatible Arch equivalent, add it to [{}] in /etc/xpm/dep-map.toml", package.os)
+        } else {
+            "Use a build for your Arch libraries, or run this package in its original distribution"
+                .to_owned()
+        };
+        anyhow::bail!(
+            "Cannot resolve {} for {}. {hint}",
+            unresolved.join(", "),
+            package.name
+        );
     }
+    if !private.is_empty() && !cli.with_modules && cli.module_deb.is_empty() {
+        if cli.dry_run {
+            ui::hint("Would offer to link private modules before building");
+        } else if cli.noconfirm
+            || !ui::confirm(
+                "Link private modules to this package? (shared with other xpm packages)",
+                false,
+            )
+        {
+            anyhow::bail!("This build requires {module_names}. Retry with --with-modules to use the private libraries");
+        }
+    }
+    deps.extend(candidates.keys().cloned());
+    let pkgname = format!("xpm-foreign-{}", package.name);
     if cli.dry_run {
-        ui::hint(&format!("Would build {}", package.filename()));
+        ui::hint(&format!("Would build {}", package.filename(&pkgname)));
         return Ok(());
     }
     let outdir = match (out, remote) {
@@ -1137,8 +1218,9 @@ fn xconvert(
             .join("converted"),
         (None, None) => cache_dir().join("converted").join(&package.name),
     };
+    let prepare = |stage: &std::path::Path| modules::link(stage, &private);
     let built = if cli.review_scripts {
-        package.assemble(file, &outdir, &deps, |files| {
+        package.assemble(file, &outdir, &deps, &pkgname, prepare, |files| {
             for path in files {
                 println!("    /{path}");
             }
@@ -1146,7 +1228,7 @@ fn xconvert(
         })
     } else {
         ui::spin("Building Arch package", || {
-            package.assemble(file, &outdir, &deps, |_| true)
+            package.assemble(file, &outdir, &deps, &pkgname, prepare, |_| true)
         })
         .0
     };
@@ -1155,16 +1237,19 @@ fn xconvert(
     };
     ui::ok(&format!(
         "Built {}  ({})",
-        package.filename(),
+        package.filename(&pkgname),
         ui::kb(pkg.metadata()?.len())
     ));
+    let built_modules = modules::archives(&private, &catalog, &outdir.join("modules"), reg, cli)?;
+    let (new_ids, mut archives): (Vec<_>, Vec<_>) = built_modules.into_iter().unzip();
+    archives.push(pkg.clone());
     if ui::confirm("Install with pacman?", cli.noconfirm) {
-        pacman_cmd::install_file(&pkg, cli.noconfirm, false)
+        let mut affected = modules::removable(std::slice::from_ref(&pkgname));
+        affected.extend(new_ids);
+        let result = pacman_cmd::install_files(&archives, cli.noconfirm, false)
             .and_then(|()| {
-                pacman_cmd::verify_installed(
-                    &format!("xpm-foreign-{}", package.name),
-                    &package.arch_version(),
-                )
+                pacman_cmd::verify_installed(&pkgname, &package.arch_version())?;
+                modules::verify_links(&pkgname, candidates.keys())
             })
             .with_context(|| {
                 format!(
@@ -1172,7 +1257,10 @@ fn xconvert(
                     package.name,
                     pkg.display()
                 )
-            })?;
+            });
+        let cleanup = modules::prune(&affected);
+        result?;
+        cleanup?;
         record_manifest(ManifestEntry {
             spec: spec.into(),
             origin: format!("{}->arch", package.os),
@@ -1189,7 +1277,11 @@ fn xconvert(
     } else {
         ui::hint(&format!(
             "Install later with sudo pacman -U {}",
-            source::shell_quote(&pkg.to_string_lossy())
+            archives
+                .iter()
+                .map(|p| source::shell_quote(&p.to_string_lossy()))
+                .collect::<Vec<_>>()
+                .join(" ")
         ));
     }
     Ok(())

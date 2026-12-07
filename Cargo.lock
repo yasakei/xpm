@@ -228,6 +228,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "deb-version"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b390250ca2b6862735ef39a7b37b0266a8d5cd9d1e579260c95b1dc27761d6ad"
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1405,11 +1411,13 @@ dependencies = [
  "clap",
  "clap_complete",
  "colored",
+ "deb-version",
  "flate2",
  "indicatif",
  "rpm",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "toml",
  "ureq",

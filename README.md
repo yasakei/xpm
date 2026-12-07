@@ -11,10 +11,10 @@ xpm -S ./app.AppImage    # Local download
 
 ## Install xpm
 
-Download the x86_64 Arch package from the [0.1.0-alpha release](https://github.com/yasakei/xpm/releases/tag/v0.1.0-alpha), then install it with pacman.
+Download the x86_64 Arch package from the [0.1.0-alpha release, revision 2](https://github.com/yasakei/xpm/releases/tag/v0.1.0-alpha-2), then install it with pacman.
 
 ```sh
-sudo pacman -U ./xpm-0.1.0alpha-1-x86_64.pkg.tar.zst
+sudo pacman -U ./xpm-0.1.0alpha-2-x86_64.pkg.tar.zst
 ```
 
 For the current version on `main`, including Windows installer support, run `cargo install --locked --git https://github.com/yasakei/xpm.git --branch main xpm`.

@@ -71,7 +71,9 @@ For a Git repository with its own PKGBUILD, xpm builds it and prints the manual 
 xpm xconvert ./editor.deb -o ./out --review-scripts
 ```
 
-If a dependency needs an Arch equivalent, add a mapping under `[debian]`, `[fedora]`, or `[alpine]` in `/etc/xpm/dep-map.toml`. See the [registry guide](registry/README.md).
+xpm checks the dependency map, installed packages, and configured pacman repositories. For example, it resolves Fedora’s `python3-gobject` to `python-gobject` and `xorg-x11-server-Xvfb` to `xorg-server-xvfb`. For command and library paths, it checks installed owners and the local pacman file database. Run `sudo pacman -Fy` to refresh that database.
+
+If dependencies are still unresolved, xpm lists them before building and keeps the download for retry. You can supply known equivalents in `/etc/xpm/dep-map.toml`. See the [registry guide](registry/README.md).
 
 ## Everyday commands
 

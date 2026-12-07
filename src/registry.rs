@@ -86,6 +86,13 @@ impl Registry {
             "alpine" => &self.alpine,
             _ => &self.debian,
         };
+        let mut availability = HashMap::new();
+        let mut available = |name: &str| {
+            crate::convert::valid_name(name)
+                && *availability
+                    .entry(name.to_owned())
+                    .or_insert_with(|| crate::pacman_cmd::dependency_available(name))
+        };
         let mut cache = HashMap::new();
         deps.iter()
             .map(|dep| {
@@ -93,39 +100,29 @@ impl Registry {
                     .strip_prefix('(')
                     .and_then(|s| s.strip_suffix(')'))
                     .filter(|s| os == "fedora" && s.contains(" or ") && !s.contains(['(', ')']));
-                let choices = rich_or.unwrap_or(dep);
-                let alternatives: Vec<_> = choices
-                    .split(if rich_or.is_some() { " or " } else { "|" })
-                    .map(|s| {
-                        let base = s
-                            .trim()
-                            .split([' ', '(', '>', '<', '='])
-                            .next()
-                            .unwrap_or("");
-                        base.strip_suffix(":any")
-                            .or_else(|| base.strip_suffix(":native"))
-                            .unwrap_or(base)
+                let (choices, separator) = match rich_or {
+                    Some(choices) => (choices, " or "),
+                    None => (dep.as_str(), "|"),
+                };
+                let mapped = if let Some(name) = table.get(dep) {
+                    available(name).then(|| name.clone())
+                } else {
+                    choices.split(separator).find_map(|choice| {
+                        let base = dependency_name(os, choice);
+                        cache
+                            .entry(base.to_owned())
+                            .or_insert_with(|| {
+                                if let Some(name) = table.get(base) {
+                                    available(name).then(|| name.clone())
+                                } else {
+                                    arch_provider(os, base, &mut available)
+                                }
+                            })
+                            .clone()
                     })
-                    .collect();
-                let mapped = table
-                    .get(dep)
-                    .or_else(|| alternatives.iter().find_map(|s| table.get(*s)))
-                    .filter(|name| crate::convert::valid_name(name))
-                    .cloned()
-                    .or_else(|| {
-                        alternatives.iter().find_map(|&base| {
-                            cache
-                                .entry(base.to_owned())
-                                .or_insert_with(|| arch_provider(base))
-                                .clone()
-                        })
-                    });
+                };
                 let known = mapped.is_some();
-                (
-                    dep.clone(),
-                    mapped.unwrap_or_else(|| alternatives[0].to_owned()),
-                    known,
-                )
+                (dep.clone(), mapped.unwrap_or_else(|| dep.clone()), known)
             })
             .collect()
     }
@@ -156,7 +153,26 @@ impl Registry {
     }
 }
 
-fn arch_provider(dep: &str) -> Option<String> {
+fn dependency_name<'a>(os: &str, choice: &'a str) -> &'a str {
+    let name = choice
+        .trim()
+        .split([' ', '>', '<', '='])
+        .next()
+        .unwrap_or("");
+    if os == "fedora" {
+        // RPM appends symbol versions and an architecture marker to sonames.
+        if let Some((base, _)) = name.split_once('(') {
+            if base.contains(".so") || base == "rtld" {
+                return base;
+            }
+        }
+    }
+    name.strip_suffix(":any")
+        .or_else(|| name.strip_suffix(":native"))
+        .unwrap_or(name)
+}
+
+fn arch_provider(os: &str, dep: &str, available: &mut impl FnMut(&str) -> bool) -> Option<String> {
     let soname = dep.strip_prefix("so:").unwrap_or(dep);
     let path = if dep.starts_with('/') {
         PathBuf::from(dep)
@@ -168,19 +184,50 @@ fn arch_provider(dep: &str) -> Option<String> {
     } else if soname.contains(".so") && crate::convert::valid_name(soname) {
         PathBuf::from("/usr/lib").join(soname)
     } else {
-        return (crate::convert::valid_name(dep)
-            && (crate::pacman_cmd::official_installed(dep)
-                || crate::pacman_cmd::official_exists(dep)))
-        .then(|| dep.to_owned());
+        if available(dep) {
+            return Some(dep.to_owned());
+        }
+        let module = match os {
+            "fedora" => dep
+                .strip_prefix("pkgconfig(")
+                .and_then(|s| s.strip_suffix(')')),
+            "alpine" => dep.strip_prefix("pc:"),
+            _ => None,
+        };
+        if let Some(module) = module.filter(|s| crate::convert::valid_name(s)) {
+            let file = format!("{module}.pc");
+            return ["/usr/lib/pkgconfig", "/usr/share/pkgconfig"]
+                .iter()
+                .find_map(|dir| crate::pacman_cmd::file_owner(&PathBuf::from(dir).join(&file)));
+        }
+        if os == "debian" && dep.starts_with("lib") && crate::convert::valid_name(dep) {
+            // Debian runtime libraries commonly append the SONAME major to the package name.
+            let name = dep.strip_suffix("t64").unwrap_or(dep);
+            let stem = name.trim_end_matches(|c: char| c.is_ascii_digit());
+            let major = &name[stem.len()..];
+            if !major.is_empty() && stem.len() > 3 {
+                let soname = format!("{}.so.{major}", stem.trim_end_matches('-'));
+                return crate::pacman_cmd::file_owner(&PathBuf::from("/usr/lib").join(soname));
+            }
+        }
+        let python = dep.strip_prefix("python3-").map(|s| ("python-", s));
+        let (prefix, suffix) = match os {
+            "debian" => python,
+            "fedora" => python
+                .or_else(|| {
+                    let dist = dep.strip_prefix("python3dist(")?.strip_suffix(')')?;
+                    Some(("python-", dist))
+                })
+                .or_else(|| {
+                    dep.strip_prefix("xorg-x11-server-")
+                        .map(|s| ("xorg-server-", s))
+                }),
+            _ => None,
+        }?;
+        let candidate = format!("{prefix}{}", suffix.to_ascii_lowercase());
+        return (!suffix.is_empty() && available(&candidate)).then_some(candidate);
     };
-    let out = std::process::Command::new("pacman")
-        .arg("-Qqo")
-        .arg("--")
-        .arg(path)
-        .output()
-        .ok()?;
-    let name = std::str::from_utf8(&out.stdout).ok()?.trim();
-    (out.status.success() && crate::convert::valid_name(name)).then(|| name.to_owned())
+    crate::pacman_cmd::file_owner(&path)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

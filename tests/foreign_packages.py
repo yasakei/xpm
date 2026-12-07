@@ -29,8 +29,11 @@ def check(xpm, tmp):
     db = root / "var/lib/pacman"
     db.mkdir(parents=True)
     shim = tmp / "sudo"
-    shim.write_text('#!/bin/sh\n[ "$1" = pacman ] || exit 1\nshift\nexec fakeroot pacman --root "$TEST_ROOT" --dbpath "$TEST_ROOT/var/lib/pacman" "$@"\n')
+    shim.write_text('#!/bin/sh\n[ "$1" = pacman ] || exit 1\nshift\n[ -f "$TEST_ROOT/skip-install" ] && exit 0\nexec fakeroot pacman "$@"\n')
     shim.chmod(0o755)
+    pacman = tmp / "pacman"
+    pacman.write_text('#!/bin/sh\nexec /usr/bin/pacman --root "$TEST_ROOT" --dbpath "$TEST_ROOT/var/lib/pacman" "$@"\n')
+    pacman.chmod(0o755)
     env = dict(os.environ, HOME=str(tmp), PATH=f"{tmp}:{os.environ['PATH']}", TEST_ROOT=str(root))
 
     def run(*args, success=True):
@@ -56,6 +59,14 @@ def check(xpm, tmp):
     assert b"./usr/bin/demo" in mtree and b"sha256digest=" in mtree
     assert "backup = etc/demo.conf" in metadata and "arch = any" in metadata
 
+    # A renamed Debian library can be resolved from the installed SONAME owner.
+    (tmp / "control.tar.gz").write_bytes(tar({"./control": b"Package: client\nVersion: 1\nArchitecture: all\nDepends: libxpmfixture2t64\n"}))
+    subprocess.run(["ar", "rc", "client.deb", "debian-binary", "control.tar.gz", "data.tar.gz"], cwd=tmp, check=True)
+    original = pacman.read_text()
+    pacman.write_text(original.replace("exec /usr/bin/pacman", 'if [ "$1" = -Qqo ] && [ "$3" = /usr/lib/libxpmfixture.so.2 ]; then echo xpm-fixture-lib; exit 0; fi\nexec /usr/bin/pacman'))
+    assert "libxpmfixture2t64 → xpm-fixture-lib" in run("xconvert", "client.deb", "--dry-run", "--review-scripts")
+    pacman.write_text(original)
+
     apk = tmp / "sample.apk"
     apk.write_bytes(tar({".SIGN.test": b"fixture"}) + tar({".PKGINFO": b"pkgname = apk-demo\npkgver = 3.0-r2\narch = noarch\n", ".post-install": b"exit 1\n"}) + tar({"usr/share/apk-demo/data": b"hello"}))
     class Server(http.server.SimpleHTTPRequestHandler):
@@ -70,9 +81,19 @@ def check(xpm, tmp):
         thread.start()
         url = f"http://127.0.0.1:{server.server_port}/sample.apk"
         try:
+            skip = root / "skip-install"
+            skip.touch()
+            error = run("-S", url, "--noconfirm", success=False)
+            assert "pacman did not install xpm-foreign-apk-demo 3.0.r2-1" in error
+            foreign = tmp / ".cache/xpm/foreign"
+            assert list(foreign.rglob("sample.apk")) and list(foreign.rglob("*.pkg.tar.zst"))
+            manifest = (tmp / ".local/share/xpm/manifest.json").read_text()
+            assert "apk-demo" not in manifest
+            skip.unlink()
             run("-S", url, "--keep", "--noconfirm")
             run("-S", url, "--noconfirm")
             assert Server.gets == 1
+            assert not list(foreign.rglob("sample.apk")) and not list(foreign.rglob("*.pkg.tar.zst"))
         finally:
             server.shutdown()
             thread.join()

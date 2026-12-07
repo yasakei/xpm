@@ -7,7 +7,12 @@ Demo registry. Production moves this to a signed remote + sqlite cache
 
 - `dep-map.toml` — foreign dep -> Arch, `version = N`. `xpm -Si deb:X`
   shows mapped names and missing equivalents. The converter also checks the
-  pacman database for matching package names and installed library owners.
+  pacman databases for installed or repository-provided capabilities, common
+  Python and Xorg package names, and owners of commands, shared libraries,
+  and pkg-config files. For an unmapped Debian library such as `libfoo2`,
+  xpm also checks for the owner of `/usr/lib/libfoo.so.2`.
+  A repository file lookup requires a unique package owner and a local
+  file database (`sudo pacman -Fy`).
   Add local overrides to the matching distribution section of `/etc/xpm/dep-map.toml`.
 - `index.json` — foreign pool seed: `{os, release, name, version, arch,
   pool, sha256, depends}`. `lookup_foreign(os, release, name)` prefers exact

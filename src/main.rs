@@ -1110,11 +1110,7 @@ fn xconvert(
         deps.insert(arch.clone());
     }
     if !unresolved.is_empty() {
-        let message = format!("{} needs an Arch dependency mapping for {}. Add the equivalents to [{}] in /etc/xpm/dep-map.toml", package.name, unresolved.join(", "), package.os);
-        if !cli.dry_run && deps.iter().any(|d| !convert::valid_name(d)) {
-            anyhow::bail!("{message}");
-        }
-        ui::warn(&message);
+        anyhow::bail!("Cannot resolve {} for {}. Add the Arch equivalents to [{}] in /etc/xpm/dep-map.toml and retry", unresolved.join(", "), package.name, package.os);
     }
     if cli.dry_run {
         ui::hint(&format!("Would build {}", package.filename()));
@@ -1150,13 +1146,20 @@ fn xconvert(
         ui::kb(pkg.metadata()?.len())
     ));
     if ui::confirm("Install with pacman?", cli.noconfirm) {
-        pacman_cmd::install_file(&pkg, cli.noconfirm, false).with_context(|| {
-            format!(
-                "install {} with pacman (package kept at {})",
-                package.name,
-                pkg.display()
-            )
-        })?;
+        pacman_cmd::install_file(&pkg, cli.noconfirm, false)
+            .and_then(|()| {
+                pacman_cmd::verify_installed(
+                    &format!("xpm-foreign-{}", package.name),
+                    &package.arch_version(),
+                )
+            })
+            .with_context(|| {
+                format!(
+                    "install {} with pacman (package kept at {})",
+                    package.name,
+                    pkg.display()
+                )
+            })?;
         record_manifest(ManifestEntry {
             spec: spec.into(),
             origin: format!("{}->arch", package.os),

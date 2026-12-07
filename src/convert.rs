@@ -209,6 +209,11 @@ impl Package {
         })
     }
 
+    pub fn arch_version(&self) -> String {
+        let epoch = self.epoch.map(|v| format!("{v}:")).unwrap_or_default();
+        format!("{epoch}{}-1", self.version)
+    }
+
     pub fn filename(&self) -> String {
         format!(
             "xpm-foreign-{}-{}-1-{}.pkg.tar.zst",
@@ -295,11 +300,10 @@ impl Package {
                 &mut backups,
             )?;
         }
-        let epoch = self.epoch.map(|v| format!("{v}:")).unwrap_or_default();
         let date = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_secs();
-        let mut info = format!("pkgname = xpm-foreign-{}\npkgver = {epoch}{}-1\npkgdesc = Converted {} package {}\narch = {}\nsize = {size}\nbuilddate = {date}\npackager = xpm\n",self.name,self.version,self.os,self.name,self.arch);
+        let mut info = format!("pkgname = xpm-foreign-{}\npkgver = {}\npkgdesc = Converted {} package {}\narch = {}\nsize = {size}\nbuilddate = {date}\npackager = xpm\n",self.name,self.arch_version(),self.os,self.name,self.arch);
         for dep in deps {
             info.push_str(&format!("depend = {dep}\n"));
         }

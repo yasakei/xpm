@@ -28,7 +28,7 @@ pub struct AurPkg {
 
 pub fn rpc_get(url: &str) -> Result<String> {
     ureq::get(url)
-        .set("User-Agent", "xpm-demo/0.4.0")
+        .set("User-Agent", concat!("xpm/", env!("CARGO_PKG_VERSION")))
         .call()
         .map_err(|e| anyhow::anyhow!("AUR RPC failed: {e}"))?
         .into_string()

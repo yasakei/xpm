@@ -56,7 +56,7 @@ pub fn spin<T>(msg: &str, f: impl FnOnce() -> T) -> (T, u128) {
 
 pub fn fetch_url(url: &str, dest: &std::path::Path, label: &str) -> Result<u64> {
     let resp = ureq::get(url)
-        .set("User-Agent", "xpm-demo/0.4.0")
+        .set("User-Agent", concat!("xpm/", env!("CARGO_PKG_VERSION")))
         .call()
         .map_err(|e| anyhow::anyhow!("download failed: {e}"))?;
     let total: Option<u64> = resp.header("Content-Length").and_then(|v| v.parse().ok());

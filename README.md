@@ -11,13 +11,13 @@ xpm -S ./app.AppImage    # Local download
 
 ## Install xpm
 
-On Arch Linux, with Git, Rust, and `base-devel` installed, run this as your regular user.
+Download the x86_64 Arch package from the [0.1.0-alpha release](https://github.com/yasakei/xpm/releases/tag/v0.1.0-alpha), then install it with pacman.
 
 ```sh
-cargo install --locked --git https://github.com/yasakei/xpm.git xpm
+sudo pacman -U ./xpm-0.1.0alpha-1-x86_64.pkg.tar.zst
 ```
 
-Cargo installs `xpm` in `~/.cargo/bin` by default. Add that directory to your `PATH` if your shell can’t find the command.
+To build from source with Rust and Git, run `cargo install --locked --git https://github.com/yasakei/xpm.git --tag v0.1.0-alpha xpm`.
 
 ## Install a downloaded app
 

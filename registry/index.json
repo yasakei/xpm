@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "note": "Proper xpm registry index (demo seed). `xpm -Ss` searches official (pacman) + aur (RPC) + this file.",
+  "defaults": { "debian_release": "bookworm", "fedora_release": "40" },
+  "foreign": [
+    {"os": "debian", "release": "bookworm", "name": "curl", "version": "7.88.1-10+deb12u15", "arch": "amd64", "pool": "https://deb.debian.org/debian/pool/main/c/curl/curl_7.88.1-10+deb12u15_amd64.deb", "sha256": "", "depends": ["libc6", "libcurl4", "zlib1g"]},
+    {"os": "debian", "release": "bookworm", "name": "jq", "version": "1.6-2.1", "arch": "amd64", "pool": "https://deb.debian.org/debian/pool/main/j/jq/jq_1.6-2.1_amd64.deb", "sha256": "", "depends": ["libc6", "libjq1", "libonig5"]},
+    {"os": "debian", "release": "jammy", "name": "htop", "version": "3.0.5-7build2", "arch": "amd64", "pool": "https://archive.ubuntu.com/ubuntu/pool/main/h/htop/htop_3.0.5-7build2_amd64.deb", "sha256": "", "depends": ["libc6", "libncursesw6", "libtinfo6"]},
+    {"os": "fedora", "release": "40", "name": "htop", "version": "3.3.0-3.fc40", "arch": "x86_64", "pool": "https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/40/Everything/x86_64/os/Packages/h/htop-3.3.0-3.fc40.x86_64.rpm", "sha256": "", "depends": ["glibc", "ncurses-libs"]},
+    {"os": "fedora", "release": "40", "name": "ripgrep", "version": "14.1.0-2.fc40", "arch": "x86_64", "pool": "https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/40/Everything/x86_64/os/Packages/r/ripgrep-14.1.0-2.fc40.x86_64.rpm", "sha256": "", "depends": ["glibc", "gcc-libs"]}
+  ]
+}

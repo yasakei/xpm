@@ -88,6 +88,23 @@ xpm -R xpm-foreign-app
 
 Linking uses `patchelf` and `readelf` (Arch packages `patchelf` and `binutils`). xpm links matching ELF dependencies to libraries under `/usr/lib/xpm/modules/`. Pacman tracks each module, so another app can reuse it and `xpm -R` removes it with its last dependent. This supports library-only DEBs. Packages that require Debian services, maintainer scripts, or libraries loaded by application-specific paths can still require a Debian environment.
 
+**Shared Debian environment.** For packages that need Debian’s service scripts or older dependencies, xpm can install the original DEB with APT in Docker. Choose the release the package was built for. If native resolution fails with `--with-modules`, xpm offers the fallback when it recognizes a Debian release marker such as `deb12u1`. For scripts, select the release explicitly.
+
+```sh
+xpm -S ./postgresql-15_15.20-0+deb12u1_amd64.deb --debian-env bookworm
+xpm env list bookworm
+xpm env start bookworm
+xpm env run bookworm -- pg_ctlcluster 15 main start
+xpm env run bookworm -- runuser -u postgres -- psql
+xpm env run bookworm -- pg_ctlcluster 15 main stop
+xpm env stop bookworm
+xpm -R postgresql-15 --debian-env bookworm
+```
+
+The install command also accepts a DEB URL or an APT package name such as `postgresql-15`. For dependencies from outside Debian’s repositories, append `--module-deb ./dependency.deb` for each file. APT installs the ones the app needs and tracks them for removal. The environment requires a running Docker daemon and supports x86_64 and aarch64. Each user shares one environment per release and host architecture. APT skips recommended packages and clears downloads and indexes after installation. One-off commands stop the environment on exit. Use `env start` to keep a service running between commands.
+
+Removal also uninstalls unused dependencies. Database files and configuration live in the container’s writable filesystem. Back up data you want to keep before deleting the container or pruning stopped Docker containers. Commands run inside the environment, with no host directories mounted or network ports published by xpm.
+
 ## Everyday commands
 
 | Task | Command |

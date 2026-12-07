@@ -1,6 +1,7 @@
 mod aur;
 mod compat;
 mod convert;
+mod debian_env;
 mod modules;
 mod pacman_cmd;
 mod registry;
@@ -80,7 +81,11 @@ struct Cli {
     /// Use private compatibility libraries for unresolved foreign dependencies
     #[arg(long, visible_alias = "with-module", global = true)] with_modules: bool,
 
-    /// Supply a Debian shared-library package as a private module (repeatable)
+    /// Install or remove packages in a shared Debian environment (release codename)
+    #[arg(long, value_name = "SUITE", conflicts_with_all = ["review_scripts", "aur", "fedora", "debian", "source", "refresh", "sysupgrade", "search", "info"])]
+    debian_env: Option<String>,
+
+    /// Supply a dependency DEB (private library natively, any APT dependency with --debian-env)
     #[arg(long, global = true, value_name = "FILE")] module_deb: Vec<PathBuf>,
 
     /// Remove dependencies no longer required
@@ -118,6 +123,9 @@ enum Cmd {
 
     /// Clear the xpm cache
     Clean(Clean),
+
+    /// Run commands and manage shared Debian environments
+    Env { #[command(subcommand)] action: debian_env::Action },
 
     /// Measure package resolution time
     Bench(Bench),
@@ -301,7 +309,13 @@ fn preprocess_argv() -> Vec<String> {
         Some(out)
     }
     let mut out = vec![std::env::args().next().unwrap_or("xpm".into())];
-    for a in std::env::args().skip(1) {
+    let mut args = std::env::args().skip(1).peekable();
+    while let Some(a) = args.next() {
+        if a == "--" || a == "env" && args.peek().is_some_and(|s| s == "run") {
+            out.push(a);
+            out.extend(args);
+            break;
+        }
         if let Some(expanded) = expand_r_cluster(&a) {
             out.extend(expanded);
             continue;
@@ -336,6 +350,14 @@ fn run() -> Result<()> {
     clap_complete::env::CompleteEnv::with_factory(Cli::command).complete();
     let cli = Cli::parse_from(preprocess_argv());
     ui::init_colors(cli.color);
+    if let Some(suite) = &cli.debian_env {
+        anyhow::ensure!(cli.cmd.is_none() && (cli.install.is_empty() != cli.remove.is_empty()),
+            "use --debian-env SUITE with either -S or -R");
+        if !cli.remove.is_empty() {
+            return debian_env::remove(suite, &cli);
+        }
+        return debian_env::install_targets(suite, &cli);
+    }
     let reg = Registry::load()?;
 
     if cli.refresh || cli.sysupgrade {
@@ -424,6 +446,7 @@ fn run() -> Result<()> {
         return do_install(&specs, &reg, &cli);
     }
     match &cli.cmd {
+        Some(Cmd::Env { action }) => debian_env::manage(action, cli.dry_run),
         Some(Cmd::FromSource(a)) => from_source(&a.url, a.chroot || cli.chroot, a.reproducible, cli.dry_run || a.dry_run, a.build, &cli, &reg),
         Some(Cmd::Xconvert(a)) => xconvert(&a.file, a.out.as_deref(), &a.file.to_string_lossy(), None, &reg, &cli),
         Some(Cmd::Xlist(a)) => xlist(a.foreign),
@@ -1179,7 +1202,18 @@ fn xconvert(
     }
     if !unresolved.is_empty() {
         let hint = if package.os == "debian" {
-            "Supply missing shared-library DEBs with --module-deb FILE. Other dependencies need compatible Arch packages or a Debian environment".to_owned()
+            let suite = debian_env::suggested_suite(&package.upstream_version);
+            if cli.with_modules && cli.module_deb.is_empty() && !cli.install.is_empty()
+                && !cli.dry_run && !cli.noconfirm && !cli.review_scripts
+            {
+                if let Some(suite) = suite {
+                    ui::warn(&format!("Missing native dependencies: {}", unresolved.join(", ")));
+                    if ui::confirm(&format!("Install {} with APT in the shared Debian {suite} environment?", package.name), false) {
+                        return debian_env::install_file(suite, &package, file, remote.is_some(), cli);
+                    }
+                }
+            }
+            format!("Supply private libraries with --module-deb FILE, or install with APT using xpm -S {} --debian-env {}", remote.unwrap_or(spec), suite.unwrap_or("SUITE"))
         } else if older_libraries.is_empty() {
             format!("For dependencies with a compatible Arch equivalent, add it to [{}] in /etc/xpm/dep-map.toml", package.os)
         } else {

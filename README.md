@@ -19,26 +19,86 @@ sudo pacman -U ./xpm-0.1.0alpha-1-x86_64.pkg.tar.zst
 
 To build from source with Rust and Git, run `cargo install --locked --git https://github.com/yasakei/xpm.git --tag v0.1.0-alpha xpm`.
 
-## Install a downloaded app
+## Where packages come from
 
-Pass the file path or its direct download URL to `xpm -S`. xpm can package AppImages, tarballs, and ZIP archives. It can also convert Debian packages, binary RPMs, and Alpine v2 APKs into Arch packages.
+Use `xpm -S` with a package name, a source prefix, a file path, or a direct download URL. You can mix them in one command, such as `xpm -S ripgrep aur:paru ./editor.deb`.
+
+| Source | Example input | What xpm does |
+| --- | --- | --- |
+| Arch repositories | `ripgrep` | Installs through pacman using your configured repositories. |
+| Arch User Repository | `aur:paru` | Fetches the PKGBUILD, shows its dependencies, and prompts to build and install. |
+| Git repository | `gh:BurntSushi/ripgrep` | Detects the build system and prepares an Arch package with makepkg. |
+| AppImage | `./editor.AppImage` | Packages the executable under `/usr/bin` so pacman can track and remove it. |
+| Tarball or ZIP | `./tool.tar.gz` | Builds a source release or packages a prebuilt bundle. Portable apps keep their runtime files together under `/opt`. |
+| Native Arch package | `./tool.pkg.tar.zst` | Hands the package to `pacman -U`. |
+| Debian, RPM, or Alpine v2 package | `./editor.deb`, `./tool.rpm`, `./tool.apk` | Maps dependencies to Arch packages and builds a `.pkg.tar.zst`. |
+| Built-in foreign registry | `deb:jammy/htop`, `fedora:40/ripgrep` | Downloads and converts a release listed in xpm’s registry. |
+
+For remote AppImages and release archives, xpm downloads the asset once and reuses it for the build. Supported archives include gzip, bzip2, xz, and Zstandard tarballs, plus ZIP.
+
+<details>
+<summary>Git hosts, shortcuts, and source selectors</summary>
+
+| Host | Input |
+| --- | --- |
+| GitHub | `gh:owner/repo` or `owner/repo` |
+| GitLab | `gl:group/project` or `gl:git.example.org:group/project` |
+| Bitbucket | `bb:owner/repo` |
+| Codeberg | `cb:owner/repo` |
+| SourceHut | `srht:~user/repo` |
+| Other Git hosts | An HTTPS URL, an `ssh://` URL, or a `git@host:path` address |
+
+Append `@branch` or `@tag` to a forge input to select the checkout for inspection. In this alpha, generated Git recipes fetch the upstream default ref when makepkg builds them.
+
+Short forms include `%paru` for the AUR, `@owner/repo` for GitHub, `'$curl'` for Debian, and `'#htop'` for Fedora. Quote the last two so the shell passes them through. Scripts can also select a source with `--aur`, `--source`, `--debian`, or `--fedora`. For example, `xpm --debian htop --release jammy` selects the Ubuntu registry entry. Append `=version` to a foreign registry input to require that exact listed version.
+
+</details>
+
+## Build or convert a package
+
+**From source.** Run builds as your regular user with Git and `base-devel` installed. Use `from-source` to fetch a checkout and inspect the recipe before building. xpm recognizes upstream PKGBUILDs, Cargo, Go, CMake, Meson, Autoconf, and Make.
 
 ```sh
-xpm -S ./tool.tar.gz
-xpm -S ./editor.deb
+xpm from-source gh:BurntSushi/ripgrep
+xpm from-source gh:BurntSushi/ripgrep --build
 ```
 
-To build from a GitHub repository, use `xpm -S gh:owner/repo`. To preview an install, append `--dry-run`.
+For a Git repository with its own PKGBUILD, xpm builds it and prints the manual install command.
+
+**From another distribution.** Use `xconvert` to choose where the Arch package is written. With `--review-scripts`, xpm shows dependency mappings and payload paths for approval. It excludes foreign maintainer scripts and offers to install the result with pacman.
+
+```sh
+xpm xconvert ./editor.deb -o ./out --review-scripts
+```
+
+If a dependency needs an Arch equivalent, add a mapping under `[debian]`, `[fedora]`, or `[alpine]` in `/etc/xpm/dep-map.toml`. See the [registry guide](registry/README.md).
 
 ## Everyday commands
 
 | Task | Command |
 | --- | --- |
-| Search for a package | `xpm -Ss ripgrep` |
-| Show package details | `xpm -Si ripgrep` |
-| Remove a package | `xpm -R ripgrep` |
-| Upgrade Arch packages | `xpm -Syu` |
+| Search packages | `xpm -Ss ripgrep` |
+| Search the AUR or the built-in foreign registry | `xpm -Ss aur:paru` or `xpm -Ss deb:htop` |
+| Inspect a package and its dependencies | `xpm -Si ripgrep` or `xpm -Si ./editor.deb` |
+| Refresh databases and upgrade Arch packages | `xpm -Syu` |
+| Remove an installed package | `xpm -R ripgrep` |
+| Also remove its unneeded dependencies | `xpm -Rs ripgrep` |
+| See xpm’s build and install records | `xpm xlist` or `xpm xlist --foreign` |
 
-Run `xpm --help` for all commands and flags. For Debian and Fedora registry entries and dependency mappings, see the [registry guide](registry/README.md).
+Use the installed package name for removal. For example, a converted Debian package named `editor` is removed with `xpm -R xpm-foreign-editor`.
+
+<details>
+<summary>Build options, cache, and terminal tools</summary>
+
+- **Preview and prompts.** Append `--dry-run` to preview an install. An AUR preview still fetches the recipe. `--noconfirm` accepts xpm’s build and install prompts.
+- **Clone depth.** Git clones are shallow by default. Use `--depth N` for more history or `--depth 0` for a full clone. The `from-source --chroot` and `--reproducible` switches print build guidance in this alpha.
+- **Cache.** Use `--keep` to retain downloads and build directories under `~/.cache/xpm`. An unchanged generated Git build can reuse its cached package. Use `--force` to rebuild it or refresh a cached release asset. To keep the cache by default, set `keep_cache = true` in `~/.config/xpm/config.toml` or export `XPM_KEEP_CACHE=1`. Clear it with `xpm clean --cache`.
+- **Pacman operations.** `-Sy` refreshes repository databases and `-Su` upgrades using the current databases. Removal also accepts `--nosave`, `--cascade`, and `--unneeded`, including combinations such as `-Rns`.
+- **Diagnostics.** `xpm mirrors` ranks configured mirrors by response time. `xpm bench ripgrep` compares package lookup times with `pacman -Si`.
+- **Shell completion and color.** Run `xpm completions bash` to print a completion script for Bash, or select Zsh, Fish, Elvish, or PowerShell. For dynamic Fish completion, run `COMPLETE=fish xpm | source` in Fish. Choose terminal colors with `--color auto`, `--color always`, or `--color never`.
+
+</details>
+
+Run `xpm --help` or `xpm <command> --help` for the full syntax.
 
 **License** · MIT

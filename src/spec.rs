@@ -13,6 +13,7 @@ pub enum Spec {
     Debian { release: Option<String>, name: String, version: Option<String> },
     Fedora { release: Option<String>, name: String, version: Option<String> },
     LocalFile { path: String },
+    Wine { installer: String, remote: bool },
 }
 
 impl Spec {
@@ -29,6 +30,7 @@ impl Spec {
             Spec::Debian { .. } => "deb->arch",
             Spec::Fedora { .. } => "rpm->arch",
             Spec::LocalFile { .. } => "file",
+            Spec::Wine { .. } => "wine",
         }
     }
 
@@ -45,12 +47,13 @@ impl Spec {
             Spec::Debian { name, .. } => format!("deb:{name}"),
             Spec::Fedora { name, .. } => format!("fedora:{name}"),
             Spec::LocalFile { path } => path.clone(),
+            Spec::Wine { installer, .. } => installer.clone(),
         }
     }
 
     pub fn short_name(&self) -> String {
         match self {
-            Spec::Url { url, .. } => url
+            Spec::Url { url, .. } | Spec::Wine { installer: url, remote: true } => url
                 .split('?')
                 .next()
                 .unwrap_or(url)
@@ -137,6 +140,11 @@ pub fn parse(raw: &str) -> Result<Spec> {
 
     if s.starts_with("https://") || s.starts_with("http://") || s.starts_with("ssh://") || s.starts_with("git@") {
 
+        let http = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://"));
+        if http.and_then(|s| s.split(['?', '#']).next()?.split_once('/'))
+            .is_some_and(|(_, path)| path.to_ascii_lowercase().ends_with(".exe")) {
+            return Ok(Spec::Wine { installer: s.into(), remote: true });
+        }
         if crate::source::url_kind(s) != crate::source::UrlKind::Git {
             return Ok(Spec::Url { url: s.to_string(), git_ref: None });
         }
@@ -151,7 +159,11 @@ pub fn parse(raw: &str) -> Result<Spec> {
         return Ok(Spec::Url { url: s.to_string(), git_ref: None });
     }
 
-    if (!s.contains(':') || std::path::Path::new(s).is_file()) && crate::release::is_release(s) {
+    let path = std::path::Path::new(s);
+    if (!s.contains(':') || path.is_file()) && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+        return Ok(Spec::Wine { installer: s.into(), remote: false });
+    }
+    if (!s.contains(':') || path.is_file()) && crate::release::is_release(s) {
         return Ok(Spec::LocalFile { path: s.to_string() });
     }
     if crate::convert::kind_of(std::path::Path::new(s)) != "unknown" || s.ends_with(".pkg.tar.zst") {

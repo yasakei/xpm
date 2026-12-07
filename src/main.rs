@@ -6,6 +6,7 @@ mod release;
 mod source;
 mod spec;
 mod ui;
+mod wine;
 
 use anyhow::{Context, Result};
 use clap::{Args, CommandFactory, Parser, Subcommand};
@@ -367,6 +368,7 @@ fn run() -> Result<()> {
                     format!("{}-xpm", source::dirname(&s))
                 }
                 Ok(Spec::LocalFile { path }) => anyhow::bail!("can't remove a file path `{path}` — pass the installed package name"),
+                Ok(Spec::Wine { .. }) => anyhow::bail!("Use `wine uninstaller` in the same WINEPREFIX to remove a Windows application"),
                 Err(_) => r.clone(),
             };
             if bare != *r {
@@ -508,6 +510,10 @@ fn do_info(raw: &str, reg: &Registry) -> Result<()> {
     let s = spec::parse(raw)?;
     println!("[{}] {}", ui::badge(s.origin()), s.short_name().bold());
     match s {
+        Spec::Wine { .. } => {
+            ui::info("Windows executable · runs with Wine in your current WINEPREFIX");
+            Ok(())
+        }
         Spec::Official { name, .. } => pacman_cmd::pacman(&["-Si".to_string(), name], false),
         Spec::Aur { name, .. } => {
             let (res, ms) = ui::spin("querying AUR…", || aur::info(&[name.clone()]));
@@ -612,6 +618,7 @@ fn do_install(raws: &[String], reg: &Registry, cli: &Cli) -> Result<()> {
 
 fn install_one(raw: &str, s: &Spec, reg: &Registry, cli: &Cli) -> Result<()> {
     match s {
+        Spec::Wine { installer, remote } => wine::install(installer, *remote, cli),
         Spec::Official { name, version } => {
             let mut args = vec!["-S".to_string()];
             if cli.noconfirm {
@@ -839,11 +846,17 @@ fn install_arch_asset(url: &str, raw: &str, cli: &Cli) -> Result<()> {
 }
 
 fn install_foreign_url(url: &str, raw: &str, reg: &Registry, cli: &Cli) -> Result<()> {
+    with_cached_download(url, "foreign", cli, |dest| xconvert(dest, None, raw, Some(url), reg, cli))
+}
+
+fn with_cached_download(
+    url: &str, category: &str, cli: &Cli, use_file: impl FnOnce(&std::path::Path) -> Result<()>,
+) -> Result<()> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hash = DefaultHasher::new();
     url.hash(&mut hash);
     let dl = cache_dir()
-        .join("foreign")
+        .join(category)
         .join(format!("{:016x}", hash.finish()));
     std::fs::create_dir_all(&dl)?;
     let lock = std::fs::File::open(&dl)?;
@@ -855,7 +868,7 @@ fn install_foreign_url(url: &str, raw: &str, reg: &Registry, cli: &Cli) -> Resul
     } else {
         ui::hint(&format!("Using cached {}", dest.display()));
     }
-    xconvert(&dest, None, raw, Some(url), reg, cli)
+    use_file(&dest)
 }
 
 fn from_source(raw: &str, chroot: bool, reproducible: bool, dry_run: bool, build: bool, cli: &Cli, reg: &Registry) -> Result<()> {

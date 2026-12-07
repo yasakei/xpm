@@ -1,7 +1,7 @@
 # xpm
 
 Install Arch packages, AUR builds, and downloaded apps with the same command.
-xpm uses pacman to install and track each package.
+Pacman tracks Arch packages. Wine runs Windows installers in your user account.
 
 ```sh
 xpm -S ripgrep           # Arch repository
@@ -17,7 +17,7 @@ Download the x86_64 Arch package from the [0.1.0-alpha release](https://github.c
 sudo pacman -U ./xpm-0.1.0alpha-1-x86_64.pkg.tar.zst
 ```
 
-To build from source with Rust and Git, run `cargo install --locked --git https://github.com/yasakei/xpm.git --tag v0.1.0-alpha xpm`.
+For the current version on `main`, including Windows installer support, run `cargo install --locked --git https://github.com/yasakei/xpm.git --branch main xpm`.
 
 ## Where packages come from
 
@@ -29,12 +29,15 @@ Use `xpm -S` with a package name, a source prefix, a file path, or a direct down
 | Arch User Repository | `aur:paru` | Fetches the PKGBUILD, shows its dependencies, and prompts to build and install. |
 | Git repository | `gh:BurntSushi/ripgrep` | Detects the build system and prepares an Arch package with makepkg. |
 | AppImage | `./editor.AppImage` | Packages the executable under `/usr/bin` so pacman can track and remove it. |
+| Windows installer | `./Setup.exe` | Opens the installer with Wine. Also accepts a direct HTTP or HTTPS URL ending in `.exe`. |
 | Tarball or ZIP | `./tool.tar.gz` | Builds a source release or packages a prebuilt bundle. Portable apps keep their runtime files together under `/opt`. |
 | Native Arch package | `./tool.pkg.tar.zst` | Hands the package to `pacman -U`. |
 | Debian, RPM, or Alpine v2 package | `./editor.deb`, `./tool.rpm`, `./tool.apk` | Maps dependencies to Arch packages and builds a `.pkg.tar.zst`. |
 | Built-in foreign registry | `deb:jammy/htop`, `fedora:40/ripgrep` | Downloads and converts a release listed in xpm’s registry. |
 
 For remote AppImages and release archives, xpm downloads the asset once and reuses it for the build. Supported archives include gzip, bzip2, xz, and Zstandard tarballs, plus ZIP.
+
+Run `xpm -S "./Setup.exe"` to open the Windows setup wizard. If Wine is missing, xpm offers to install it through pacman. Wine uses `~/.wine` by default. To choose a separate installation directory, run `WINEPREFIX="$HOME/.wine-editor" xpm -S ./Setup.exe`. Use `wine uninstaller` with the same prefix to remove the application.
 
 <details>
 <summary>Git hosts, shortcuts, and source selectors</summary>
